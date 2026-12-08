@@ -20,7 +20,8 @@ Hands Motion Studio is a browser-based hand-tracking playground built with Three
 ## What you can do
 
 - **Play with shapes:** morphing prism, star cage, orbit cage, and a combined star-orbit look.
-- **Make it yours:** choose a light palette, pin a shape, resize the figure and controls, and tune motion trails.
+- **Make it yours:** choose a light palette, pin a shape, resize the figure (starts at 50%), and tune motion trails.
+- **Color-grade the scene:** choose Clean glow, Prism shift, Arctic glass, Mono cinema, or Dreamwave. Filters transition across the camera, hand skeleton, and figure.
 - **Set the mood:** try Flow, Pulse, or Orbit quick looks, or adjust detail for battery saver, balanced, or crisp rendering.
 - **Move to music:** play a local audio file, use microphone input, or try Android system-audio capture where supported.
 - **Use it on the go:** touch-friendly layout, camera switching, fullscreen, and an installable web app.

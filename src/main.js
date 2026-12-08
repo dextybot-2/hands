@@ -31,6 +31,7 @@ const componentSelect = document.getElementById('component-mode');
 const qualitySelect = document.getElementById('quality-mode');
 const shapeSelect = document.getElementById('shape-mode');
 const themeSelect = document.getElementById('theme-select');
+const visualFilterSelect = document.getElementById('visual-filter');
 const motionInput = document.getElementById('motion-amount');
 const motionValue = document.getElementById('motion-value');
 const trailInput = document.getElementById('trail-strength');
@@ -49,6 +50,7 @@ const studioPanel = document.getElementById('studio-panel');
 const hidePanelButton = document.getElementById('panel-hide');
 const showPanelButton = document.getElementById('show-controls');
 const resetControlsButton = document.getElementById('reset-controls');
+const presetButtons = [...document.querySelectorAll('[data-preset]')];
 const sk = skeleton.getContext('2d');
 
 const view = { W: innerWidth, H: innerHeight };
@@ -110,6 +112,40 @@ let shapeMode = shapeSelect.value;
 let motionAmount = Number(motionInput.value) / 100;
 let manualFigureSize = Number(figureSizeInput.value) / 100;
 let cameraFacing = 'user';
+let sceneFilter = '';
+
+const VISUAL_FILTERS = {
+  clean: {
+    camera: 'brightness(0.48) saturate(0.8)',
+    scene: '',
+  },
+  prism: {
+    camera: 'brightness(0.5) saturate(1.12) hue-rotate(12deg)',
+    scene: 'saturate(1.4) hue-rotate(18deg) contrast(1.08)',
+  },
+  frost: {
+    camera: 'brightness(0.52) saturate(0.85) hue-rotate(12deg)',
+    scene: 'saturate(0.76) brightness(1.16) hue-rotate(15deg)',
+  },
+  noir: {
+    camera: 'brightness(0.5) grayscale(1) contrast(1.2)',
+    scene: 'grayscale(1) contrast(1.3)',
+  },
+  dreamwave: {
+    camera: 'brightness(0.51) saturate(1.25) hue-rotate(-14deg)',
+    scene: 'saturate(1.55) hue-rotate(24deg) contrast(1.05)',
+  },
+};
+
+function applyVisualFilter() {
+  const filter = VISUAL_FILTERS[visualFilterSelect.value];
+  if (!filter) throw new Error(`Unknown scene filter: ${visualFilterSelect.value}`);
+  video.style.filter = filter.camera;
+  skeleton.style.filter = filter.scene;
+  sceneFilter = filter.scene;
+}
+
+applyVisualFilter();
 
 figure.setTheme(themeSelect.value);
 figure.setComponent(componentSelect.value);
@@ -130,6 +166,8 @@ shapeSelect.addEventListener('change', () => {
 themeSelect.addEventListener('change', () => {
   figure.setTheme(themeSelect.value);
 });
+
+visualFilterSelect.addEventListener('change', applyVisualFilter);
 
 motionInput.addEventListener('input', () => {
   motionAmount = Number(motionInput.value) / 100;
@@ -153,9 +191,9 @@ interfaceSizeInput.addEventListener('input', () => {
 });
 
 const settingsPresets = {
-  flow: { component: 'prism', quality: '1', shape: 'auto', theme: 'aurora', motion: '62', trail: '68', figureSize: '100' },
-  pulse: { component: 'star-orbit', quality: '1', shape: 'auto', theme: 'neon', motion: '100', trail: '100', figureSize: '125' },
-  orbit: { component: 'orbit', quality: '0.65', shape: '5', theme: 'glacier', motion: '48', trail: '55', figureSize: '110' },
+  flow: { component: 'prism', quality: '1', shape: 'auto', theme: 'aurora', filter: 'clean', motion: '62', trail: '68', figureSize: '100' },
+  pulse: { component: 'star-orbit', quality: '1', shape: 'auto', theme: 'neon', filter: 'dreamwave', motion: '100', trail: '100', figureSize: '125' },
+  orbit: { component: 'orbit', quality: '0.65', shape: '5', theme: 'glacier', filter: 'frost', motion: '48', trail: '55', figureSize: '110' },
 };
 
 function setControlValue(control, value, eventName = 'input') {
@@ -163,22 +201,34 @@ function setControlValue(control, value, eventName = 'input') {
   control.dispatchEvent(new Event(eventName, { bubbles: true }));
 }
 
-function applySettings(settings) {
+function applySettings(settings, activePreset = null) {
   setControlValue(componentSelect, settings.component, 'change');
   setControlValue(qualitySelect, settings.quality, 'change');
   setControlValue(shapeSelect, settings.shape, 'change');
   setControlValue(themeSelect, settings.theme, 'change');
+  setControlValue(visualFilterSelect, settings.filter, 'change');
   setControlValue(motionInput, settings.motion);
   setControlValue(trailInput, settings.trail);
   setControlValue(figureSizeInput, settings.figureSize);
+  presetButtons.forEach((button) => {
+    button.setAttribute('aria-pressed', String(button.dataset.preset === activePreset));
+  });
 }
 
-document.querySelectorAll('[data-preset]').forEach((button) => {
+presetButtons.forEach((button) => {
   button.addEventListener('click', () => {
     const preset = settingsPresets[button.dataset.preset];
     if (!preset) throw new Error(`Unknown studio preset: ${button.dataset.preset}`);
-    applySettings(preset);
+    applySettings(preset, button.dataset.preset);
   });
+});
+
+document.querySelectorAll('#studio-panel select, #studio-panel input').forEach((control) => {
+  for (const eventName of ['input', 'change']) {
+    control.addEventListener(eventName, () => {
+      presetButtons.forEach((button) => button.setAttribute('aria-pressed', 'false'));
+    });
+  }
 });
 
 resetControlsButton.addEventListener('click', () => {
@@ -187,9 +237,10 @@ resetControlsButton.addEventListener('click', () => {
     quality: '1',
     shape: 'auto',
     theme: 'aurora',
+    filter: 'clean',
     motion: '75',
     trail: '70',
-    figureSize: '100',
+    figureSize: '50',
   });
   setControlValue(interfaceSizeInput, '100');
   skeletonToggle.checked = true;
@@ -406,7 +457,8 @@ function present(dt) {
   blur += (blurTarget - blur) * (1 - Math.exp(-18 * dt));
   const glowSize = 12 + (audio.rms * 24 + audioKick * 20) * motionAmount;
   const glow = `drop-shadow(0 0 ${glowSize.toFixed(1)}px #${figure.color.getHexString()})`;
-  sceneCanvas.style.filter = blur > 0.25 ? `blur(${blur.toFixed(2)}px) ${glow}` : glow;
+  const motionFilter = blur > 0.25 ? `blur(${blur.toFixed(2)}px) ${glow}` : glow;
+  sceneCanvas.style.filter = `${motionFilter} ${sceneFilter}`.trim();
 }
 
 // --- hand skeleton overlay --------------------------------------------------
