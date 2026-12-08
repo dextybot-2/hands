@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">Hand Figure</string>
+    <string name="title_activity_main">Hand Figure</string>
+    <string name="package_name">com.dexybot.handfigure</string>
+    <string name="custom_url_scheme">com.dexybot.handfigure</string>
+</resources>

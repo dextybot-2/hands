@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { createFigure } from './figure.js';
 import { startTracking } from './hands.js';
 import { clamp, smoothstep } from './filters.js';
+import { createAudioReactive } from './audio.js';
 
 const CFG = {
   hover: 2.3, // figure hovers this many palm lengths above the palm centre
@@ -22,6 +23,32 @@ const sceneCanvas = document.getElementById('scene');
 const skeleton = document.getElementById('skeleton');
 const statusEl = document.getElementById('status');
 const hud = document.getElementById('hud');
+const audioButton = document.getElementById('audio-toggle');
+const audioButtonLabel = document.getElementById('audio-button-label');
+const audioStatus = document.getElementById('audio-status');
+const audioBars = [...document.querySelectorAll('#audio-meter i')];
+const componentSelect = document.getElementById('component-mode');
+const qualitySelect = document.getElementById('quality-mode');
+const shapeSelect = document.getElementById('shape-mode');
+const themeSelect = document.getElementById('theme-select');
+const motionInput = document.getElementById('motion-amount');
+const motionValue = document.getElementById('motion-value');
+const trailInput = document.getElementById('trail-strength');
+const trailValue = document.getElementById('trail-strength-value');
+const figureSizeInput = document.getElementById('figure-size');
+const figureSizeValue = document.getElementById('figure-size-value');
+const interfaceSizeInput = document.getElementById('interface-size');
+const interfaceSizeValue = document.getElementById('interface-size-value');
+const skeletonToggle = document.getElementById('skeleton-toggle');
+const trackInput = document.getElementById('track-file');
+const trackPlayer = document.getElementById('track-player');
+const cameraToggle = document.getElementById('camera-toggle');
+const cameraStatus = document.getElementById('camera-status');
+const fullscreenToggle = document.getElementById('fullscreen-toggle');
+const studioPanel = document.getElementById('studio-panel');
+const hidePanelButton = document.getElementById('panel-hide');
+const showPanelButton = document.getElementById('show-controls');
+const resetControlsButton = document.getElementById('reset-controls');
 const sk = skeleton.getContext('2d');
 
 const view = { W: innerWidth, H: innerHeight };
@@ -30,11 +57,12 @@ renderer.setClearColor(0x000000, 0);
 const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(35, 1, 1, 10000);
 const figure = createFigure(scene);
+let renderScaleCap = Number(qualitySelect.value);
 
 function resize() {
   view.W = innerWidth;
   view.H = innerHeight;
-  const dpr = Math.min(devicePixelRatio, 1);
+  const dpr = Math.min(devicePixelRatio, renderScaleCap);
   renderer.setPixelRatio(dpr);
   renderer.setSize(view.W, view.H, false);
   skeleton.width = view.W * dpr;
@@ -73,9 +101,219 @@ const axis = new THREE.Vector3();
 const euler = new THREE.Euler();
 const Y = new THREE.Vector3(0, 1, 0);
 const poses = [];
+const audio = { rms: 0, bass: 0, mid: 0, treble: 0 };
+let audioKick = 0;
+let previousBass = 0;
+let audioActive = false;
+let trailStrength = Number(trailInput.value) / 100;
+let shapeMode = shapeSelect.value;
+let motionAmount = Number(motionInput.value) / 100;
+let manualFigureSize = Number(figureSizeInput.value) / 100;
+let cameraFacing = 'user';
+
+figure.setTheme(themeSelect.value);
+figure.setComponent(componentSelect.value);
+
+componentSelect.addEventListener('change', () => {
+  figure.setComponent(componentSelect.value);
+});
+
+qualitySelect.addEventListener('change', () => {
+  renderScaleCap = Number(qualitySelect.value);
+  resize();
+});
+
+shapeSelect.addEventListener('change', () => {
+  shapeMode = shapeSelect.value;
+});
+
+themeSelect.addEventListener('change', () => {
+  figure.setTheme(themeSelect.value);
+});
+
+motionInput.addEventListener('input', () => {
+  motionAmount = Number(motionInput.value) / 100;
+  motionValue.textContent = `${motionInput.value}%`;
+});
+
+trailInput.addEventListener('input', () => {
+  trailStrength = Number(trailInput.value) / 100;
+  trailValue.textContent = `${trailInput.value}%`;
+});
+
+figureSizeInput.addEventListener('input', () => {
+  manualFigureSize = Number(figureSizeInput.value) / 100;
+  figureSizeValue.textContent = `${figureSizeInput.value}%`;
+});
+
+interfaceSizeInput.addEventListener('input', () => {
+  const size = Number(interfaceSizeInput.value);
+  interfaceSizeValue.textContent = `${size}%`;
+  studioPanel.style.fontSize = `${12 * size / 100}px`;
+});
+
+const settingsPresets = {
+  flow: { component: 'prism', quality: '1', shape: 'auto', theme: 'aurora', motion: '62', trail: '68', figureSize: '100' },
+  pulse: { component: 'star-orbit', quality: '1', shape: 'auto', theme: 'neon', motion: '100', trail: '100', figureSize: '125' },
+  orbit: { component: 'orbit', quality: '0.65', shape: '5', theme: 'glacier', motion: '48', trail: '55', figureSize: '110' },
+};
+
+function setControlValue(control, value, eventName = 'input') {
+  control.value = value;
+  control.dispatchEvent(new Event(eventName, { bubbles: true }));
+}
+
+function applySettings(settings) {
+  setControlValue(componentSelect, settings.component, 'change');
+  setControlValue(qualitySelect, settings.quality, 'change');
+  setControlValue(shapeSelect, settings.shape, 'change');
+  setControlValue(themeSelect, settings.theme, 'change');
+  setControlValue(motionInput, settings.motion);
+  setControlValue(trailInput, settings.trail);
+  setControlValue(figureSizeInput, settings.figureSize);
+}
+
+document.querySelectorAll('[data-preset]').forEach((button) => {
+  button.addEventListener('click', () => {
+    const preset = settingsPresets[button.dataset.preset];
+    if (!preset) throw new Error(`Unknown studio preset: ${button.dataset.preset}`);
+    applySettings(preset);
+  });
+});
+
+resetControlsButton.addEventListener('click', () => {
+  applySettings({
+    component: 'prism',
+    quality: '1',
+    shape: 'auto',
+    theme: 'aurora',
+    motion: '75',
+    trail: '70',
+    figureSize: '100',
+  });
+  setControlValue(interfaceSizeInput, '100');
+  skeletonToggle.checked = true;
+  skeletonToggle.dispatchEvent(new Event('change', { bubbles: true }));
+});
+
+skeletonToggle.addEventListener('change', () => {
+  skeleton.style.visibility = skeletonToggle.checked ? 'visible' : 'hidden';
+});
+
+hidePanelButton.addEventListener('click', () => {
+  studioPanel.hidden = true;
+  showPanelButton.hidden = false;
+  showPanelButton.focus();
+});
+
+showPanelButton.addEventListener('click', () => {
+  studioPanel.hidden = false;
+  showPanelButton.hidden = true;
+  hidePanelButton.focus();
+});
+
+const fullscreenAvailable =
+  typeof document.documentElement.requestFullscreen === 'function' ||
+  typeof document.documentElement.webkitRequestFullscreen === 'function';
+fullscreenToggle.hidden = !fullscreenAvailable;
+
+fullscreenToggle.addEventListener('click', async () => {
+  const isFullscreen = Boolean(document.fullscreenElement || document.webkitFullscreenElement);
+  const target = isFullscreen ? document : document.documentElement;
+  const method = isFullscreen
+    ? document.exitFullscreen || document.webkitExitFullscreen
+    : target.requestFullscreen || target.webkitRequestFullscreen;
+  if (!method) return;
+
+  try {
+    await method.call(target);
+  } catch (error) {
+    cameraStatus.textContent = `Unable to change fullscreen: ${error.message}`;
+  }
+});
+
+const updateFullscreenLabel = () => {
+  fullscreenToggle.textContent = document.fullscreenElement || document.webkitFullscreenElement
+    ? 'Exit fullscreen'
+    : 'Enter fullscreen';
+};
+document.addEventListener('fullscreenchange', updateFullscreenLabel);
+document.addEventListener('webkitfullscreenchange', updateFullscreenLabel);
+
+cameraToggle.addEventListener('click', async () => {
+  const previousFacing = cameraFacing;
+  cameraFacing = cameraFacing === 'user' ? 'environment' : 'user';
+  cameraToggle.disabled = true;
+  cameraStatus.textContent = 'Switching camera…';
+  try {
+    await openCamera(previousFacing);
+  } catch (error) {
+    cameraFacing = previousFacing;
+    cameraStatus.textContent = `Unable to switch camera: ${error.message}`;
+    cameraToggle.disabled = false;
+  }
+});
+
+const audioReactive = createAudioReactive(
+  (frame) => {
+    audio.rms = clamp(frame.rms || 0, 0, 1);
+    audio.bass = clamp(frame.bass || 0, 0, 1);
+    audio.mid = clamp(frame.mid || 0, 0, 1);
+    audio.treble = clamp(frame.treble || 0, 0, 1);
+    if (audio.bass > 0.22 && audio.bass - previousBass > 0.08) audioKick = Math.min(1, audioKick + 0.35);
+    previousBass = audio.bass;
+    const bands = [audio.bass, audio.mid, audio.treble];
+    audioBars.forEach((bar, i) => {
+      const level = bands[i % bands.length] * 0.72 + audio.rms * 0.28;
+      bar.style.height = `${4 + level * (12 + (i % 5) * 2)}px`;
+    });
+  },
+  (message, active) => {
+    audioStatus.textContent = message;
+    audioActive = active;
+    audioButton.setAttribute('aria-pressed', String(active));
+    audioButton.setAttribute('aria-label', active ? 'Stop audio' : 'Listen to sound');
+    audioButtonLabel.textContent = active ? 'Stop audio' : 'Listen to sound';
+    audioButton.disabled = false;
+  },
+);
+
+audioButton.addEventListener('click', async () => {
+  audioButton.disabled = true;
+  if (audioActive) {
+    try {
+      await audioReactive.stop();
+    } catch (error) {
+      audioStatus.textContent = `Unable to stop audio: ${error.message}`;
+      audioButton.disabled = false;
+    }
+  } else {
+    try {
+      await audioReactive.start();
+    } catch {
+      // The audio status callback already displays the permission or device error.
+    } finally {
+      audioButton.disabled = false;
+    }
+  }
+});
+
+trackInput.addEventListener('change', async () => {
+  const file = trackInput.files?.[0];
+  if (!file) return;
+  trackInput.value = '';
+
+  trackPlayer.hidden = false;
+  try {
+    await audioReactive.playTrack(file, trackPlayer);
+  } catch (error) {
+    audioStatus.textContent = `Unable to play this track: ${error.message}`;
+  }
+});
 
 function step(input, dt, t) {
   const { lead, tool } = input;
+  audioKick *= Math.exp(-5 * dt);
 
   if (lead) {
     radius += (lead.size * CFG.radius - radius) * (1 - Math.exp(-10 * dt));
@@ -92,9 +330,10 @@ function step(input, dt, t) {
     vel.y += (CFG.followK * (ty - pos.y) - CFG.followC * vel.y) * dt;
     visibility += (1 - visibility) * (1 - Math.exp(-8 * dt));
 
-    if (lead.fingers !== sides) {
+    const nextSides = shapeMode === 'auto' ? lead.fingers : Number(shapeMode);
+    if (nextSides !== sides) {
       const first = sides < 0;
-      sides = lead.fingers;
+      sides = nextSides;
       figure.setSides(sides);
       if (!first) {
         pulse = 1;
@@ -130,7 +369,8 @@ function step(input, dt, t) {
   omega.clampLength(0, 21).multiplyScalar(Math.exp(-CFG.spinFriction * dt));
   const angle = omega.length() * dt;
   if (angle > 1e-6) qUser.premultiply(dq.setFromAxisAngle(axis.copy(omega).normalize(), angle)).normalize();
-  spinY += CFG.idleSpin * dt;
+  spinY += (CFG.idleSpin + audio.bass * 1.8 * motionAmount) * dt;
+  popV += audioKick * 3 * motionAmount * dt;
   qSpin.setFromAxisAngle(Y, spinY);
   // Lean into the motion, like something light being dragged through the air.
   qBank.setFromEuler(euler.set(clamp(vel.y * 0.00045, -0.5, 0.5), 0, clamp(vel.x * 0.00045, -0.5, 0.5)));
@@ -146,14 +386,26 @@ function present(dt) {
   const pose = poses.length > figure.ghosts ? poses.pop() : { q: new THREE.Quaternion() };
   pose.x = pos.x;
   pose.y = -pos.y;
-  pose.r = Math.max(1, radius * scale * pop);
+  pose.r = Math.max(
+    1,
+    radius * scale * pop * manualFigureSize * (1 + (audio.bass * 0.14 + audioKick * 0.12) * motionAmount),
+  );
   pose.q.copy(qBank).multiply(qUser).multiply(qTilt).multiply(qSpin);
   poses.unshift(pose);
-  figure.place(poses, visibility, clamp(speed / 700 + spin / 8 + pulse, 0, 1));
+  figure.place(
+    poses,
+    visibility,
+    clamp((speed / 700 + spin / 8 + pulse + audio.rms * 0.5 + audioKick) * motionAmount * trailStrength, 0, 1),
+  );
 
-  const blurTarget = clamp(speed / 450 + spin * 0.35 + Math.abs(scaleV) * 0.5 + pulse * 4, 0, CFG.maxBlur);
+  const blurTarget = clamp(
+    speed / 450 + spin * 0.35 + Math.abs(scaleV) * 0.5 + pulse * 4 + audio.bass * 0.4 * motionAmount,
+    0,
+    CFG.maxBlur,
+  );
   blur += (blurTarget - blur) * (1 - Math.exp(-18 * dt));
-  const glow = `drop-shadow(0 0 12px #${figure.color.getHexString()})`;
+  const glowSize = 12 + (audio.rms * 24 + audioKick * 20) * motionAmount;
+  const glow = `drop-shadow(0 0 ${glowSize.toFixed(1)}px #${figure.color.getHexString()})`;
   sceneCanvas.style.filter = blur > 0.25 ? `blur(${blur.toFixed(2)}px) ${glow}` : glow;
 }
 
@@ -205,18 +457,53 @@ function demoInput(t) {
   };
 }
 
-async function openCamera() {
-  const stream = await navigator.mediaDevices.getUserMedia({
-    audio: false,
-    video: { facingMode: 'user', width: { ideal: 640 }, height: { ideal: 480 }, frameRate: { ideal: 24 } },
-  });
-  video.srcObject = stream;
-  await video.play();
+async function openCamera(previousFacingHint = cameraFacing) {
+  const previousStream = video.srcObject;
+  const previousSettings = previousStream?.getVideoTracks?.()[0]?.getSettings?.();
+  const previousFacing = previousSettings?.facingMode || previousFacingHint;
+  if (previousStream?.getTracks) {
+    previousStream.getTracks().forEach((track) => track.stop());
+    video.srcObject = null;
+  }
+
+  let stream;
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({
+      audio: false,
+      video: { facingMode: { ideal: cameraFacing }, width: { ideal: 640 }, height: { ideal: 480 }, frameRate: { ideal: 24 } },
+    });
+    video.srcObject = stream;
+    await video.play();
+  } catch (error) {
+    stream?.getTracks().forEach((track) => track.stop());
+    video.srcObject = null;
+    if (previousStream?.getTracks) {
+      try {
+        const restoredStream = await navigator.mediaDevices.getUserMedia({
+          audio: false,
+          video: { facingMode: { ideal: previousFacing }, width: { ideal: 640 }, height: { ideal: 480 }, frameRate: { ideal: 24 } },
+        });
+        video.srcObject = restoredStream;
+        await video.play();
+      } catch (restoreError) {
+        video.srcObject = null;
+        throw new Error(`${error.message}; camera restore failed: ${restoreError.message}`);
+      }
+    }
+    throw error;
+  }
+
+  const actualFacing = stream.getVideoTracks()[0]?.getSettings?.().facingMode;
+  const cameraName = actualFacing === 'user' ? 'Front' : actualFacing === 'environment' ? 'Rear' : 'Selected';
+  cameraStatus.textContent = `${cameraName} camera ready`;
+  cameraToggle.textContent = cameraFacing === 'user' ? 'Switch to rear camera' : 'Switch to front camera';
+  cameraToggle.disabled = false;
 }
 
 async function main() {
   let read;
   if (new URLSearchParams(location.search).has('demo')) {
+    cameraToggle.closest('.control-card').hidden = true;
     read = (now) => demoInput(now / 1000);
   } else {
     const [, tracker] = await Promise.all([openCamera(), startTracking(video, view)]);
@@ -243,12 +530,53 @@ async function main() {
       statusEl.style.opacity = input.lead ? 0 : 1;
       statusEl.textContent = 'Show your hand in frame';
       hud.textContent = input.lead
-        ? `Lead hand: ${input.lead.fingers} fingers · Second hand: ${input.tool ? `scale ×${scale.toFixed(2)}` : 'none'} · ${fps.toFixed(0)} fps`
+        ? `Lead hand: ${input.lead.fingers} fingers · Figure: ${Math.round(manualFigureSize * 100)}% · Second hand: ${input.tool ? `scale ×${scale.toFixed(2)}` : 'none'} · ${fps.toFixed(0)} fps`
         : `${fps.toFixed(0)} fps`;
     }
   }
   requestAnimationFrame(loop);
 }
+
+if (import.meta.env.PROD && 'serviceWorker' in navigator) {
+  navigator.serviceWorker
+    .register(`${import.meta.env.BASE_URL}service-worker.js`)
+    .catch((error) => console.error('Unable to register the offline app worker:', error));
+}
+
+const installButton = document.getElementById('install-button');
+let installPrompt;
+const isIos = (/iphone|ipad|ipod/i.test(navigator.userAgent)
+  || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1))
+  && !window.matchMedia('(display-mode: standalone)').matches;
+
+window.addEventListener('beforeinstallprompt', (event) => {
+  event.preventDefault();
+  installPrompt = event;
+  installButton.hidden = false;
+  installButton.textContent = 'Install app';
+});
+
+if (isIos) {
+  installButton.hidden = false;
+  installButton.textContent = 'Add to Home Screen';
+}
+
+installButton.addEventListener('click', async () => {
+  if (!installPrompt) {
+    audioStatus.textContent = 'In Safari, tap Share, then choose “Add to Home Screen”.';
+    return;
+  }
+
+  await installPrompt.prompt();
+  await installPrompt.userChoice;
+  installPrompt = undefined;
+  installButton.hidden = true;
+});
+
+window.addEventListener('appinstalled', () => {
+  installPrompt = undefined;
+  installButton.hidden = true;
+});
 
 main().catch((err) => {
   console.error(err);

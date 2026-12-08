@@ -11,12 +11,29 @@ const GHOST_STEP = 0.4; // frames of history between neighbouring ghosts (sub-fr
 const MORPH_K = 240; // per-vertex spring: underdamped, so the outline wobbles into the new shape
 const MORPH_C = 15;
 
-const COLORS = [0xc8d8ff, 0x7df9ff, 0x7dffb2, 0xffe66d, 0xffa05a, 0xff6bd6].map((c) => new THREE.Color(c));
+const PALETTES = {
+  aurora: [0x7df9ff, 0x7df9ff, 0x9c8cff, 0x68ffd2, 0xa0ff70, 0xff78d3].map((c) => new THREE.Color(c)),
+  sunset: [0xffc857, 0xffc857, 0xff8a65, 0xff4d8d, 0xc45cff, 0x6a6dff].map((c) => new THREE.Color(c)),
+  glacier: [0xeaf7ff, 0xeaf7ff, 0x9be7ff, 0x5dc9e7, 0x5683ff, 0xae9bff].map((c) => new THREE.Color(c)),
+  neon: [0x49ffce, 0x49ffce, 0x3fc5ff, 0xfc5cff, 0xffe45e, 0xff7849].map((c) => new THREE.Color(c)),
+  rose: [0xffb8d2, 0xffb8d2, 0xff79ad, 0xd980ff, 0x9d8aff, 0x78d9ff].map((c) => new THREE.Color(c)),
+};
 
 // Point on the perimeter of a regular n-gon (radius 1) at fraction t.
 // n = 0 is a circle, n = 1 collapses to a point (the prism becomes a single line).
-function perimeter(n, t, out) {
-  if (n === 0) {
+function perimeter(n, t, out, star = false) {
+  if (star) {
+    const points = 10;
+    const u = t * points;
+    const k = Math.floor(u);
+    const f = u - k;
+    const r0 = k % 2 === 0 ? 1 : 0.42;
+    const r1 = (k + 1) % 2 === 0 ? 1 : 0.42;
+    const a0 = (k / points) * Math.PI * 2 - Math.PI / 2;
+    const a1 = ((k + 1) / points) * Math.PI * 2 - Math.PI / 2;
+    out[0] = r0 * Math.cos(a0) + (r1 * Math.cos(a1) - r0 * Math.cos(a0)) * f;
+    out[1] = r0 * Math.sin(a0) + (r1 * Math.sin(a1) - r0 * Math.sin(a0)) * f;
+  } else if (n === 0) {
     out[0] = Math.cos(t * Math.PI * 2);
     out[1] = Math.sin(t * Math.PI * 2);
   } else if (n === 1) {
@@ -46,6 +63,28 @@ function lineMaterial() {
   });
 }
 
+function createOrbitGeometry() {
+  const segments = 64;
+  const positions = [];
+  const planes = [
+    (angle) => [Math.cos(angle), 0, Math.sin(angle)],
+    (angle) => [Math.cos(angle), Math.sin(angle), 0],
+    (angle) => [0, Math.cos(angle), Math.sin(angle)],
+  ];
+
+  for (const point of planes) {
+    for (let i = 0; i < segments; i++) {
+      const start = point((i / segments) * Math.PI * 2);
+      const end = point(((i + 1) / segments) * Math.PI * 2);
+      positions.push(...start, ...end);
+    }
+  }
+
+  const geometry = new LineSegmentsGeometry();
+  geometry.setPositions(new Float32Array(positions));
+  return geometry;
+}
+
 /** Wireframe prism whose base morphs between n-gons, plus trailing ghost copies for motion blur. */
 export function createFigure(scene) {
   const NV = RING + PILLARS;
@@ -67,22 +106,45 @@ export function createFigure(scene) {
     layers.push(mesh);
   }
 
-  const color = COLORS[0].clone();
+  const orbitMesh = new LineSegments2(createOrbitGeometry(), lineMaterial());
+  orbitMesh.frustumCulled = false;
+  orbitMesh.renderOrder = GHOSTS + 1;
+  orbitMesh.visible = false;
+  scene.add(orbitMesh);
+
+  const color = new THREE.Color(PALETTES.aurora[0]);
+  let palette = PALETTES.aurora;
   let sides = 0;
+  let component = 'prism';
 
   function setSides(n) {
     sides = n;
+    const star = component === 'star' || component === 'star-orbit';
     for (let i = 0; i < RING; i++) {
-      perimeter(n, i / RING, tmp);
+      perimeter(n, i / RING, tmp, star);
       tgt[i * 2] = tmp[0];
       tgt[i * 2 + 1] = tmp[1];
     }
     for (let j = 0; j < PILLARS; j++) {
-      perimeter(n, n === 0 ? j / PILLARS : (j % n) / n, tmp);
+      perimeter(n, n === 0 ? j / PILLARS : (j % n) / n, tmp, star);
       tgt[(RING + j) * 2] = tmp[0];
       tgt[(RING + j) * 2 + 1] = tmp[1];
     }
   }
+
+  function setComponent(name) {
+    if (!['prism', 'star', 'orbit', 'star-orbit'].includes(name)) {
+      throw new Error(`Unknown figure component: ${name}`);
+    }
+    component = name;
+    setSides(sides);
+  }
+
+  function setTheme(name) {
+    if (!Object.prototype.hasOwnProperty.call(PALETTES, name)) throw new Error(`Unknown figure palette: ${name}`);
+    palette = PALETTES[name];
+  }
+
   setSides(0);
   cur.set(tgt);
 
@@ -113,7 +175,7 @@ export function createFigure(scene) {
       seg(arr, RING * 2 + p, x, -HALF_H, z, x, HALF_H, z);
     }
     buffer.needsUpdate = true;
-    color.lerp(COLORS[sides], 1 - Math.exp(-8 * dt));
+    color.lerp(palette[sides], 1 - Math.exp(-8 * dt));
   }
 
   /**
@@ -135,11 +197,21 @@ export function createFigure(scene) {
       mesh.material.color.copy(color).multiplyScalar(a);
       mesh.material.opacity = a;
     });
+
+    const current = poses[0];
+    const orbitAlpha = visibility * 0.58;
+    orbitMesh.position.set(current.x, current.y, 0);
+    orbitMesh.quaternion.copy(current.q);
+    orbitMesh.scale.setScalar(current.r * 1.22);
+    orbitMesh.visible = component.includes('orbit') && orbitAlpha > 0.01;
+    orbitMesh.material.color.copy(color).multiplyScalar(orbitAlpha);
+    orbitMesh.material.opacity = orbitAlpha;
   }
 
   function resize(w, h) {
     for (const mesh of layers) mesh.material.resolution.set(w, h);
+    orbitMesh.material.resolution.set(w, h);
   }
 
-  return { setSides, update, place, resize, color, ghosts: GHOSTS };
+  return { setSides, setComponent, setTheme, update, place, resize, color, ghosts: GHOSTS };
 }

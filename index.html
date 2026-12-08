@@ -2,78 +2,194 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Hand Figure</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <meta name="theme-color" content="#080b15" />
+    <meta name="description" content="A camera-powered hand motion playground with music-reactive visuals." />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <link rel="apple-touch-icon" href="./icons/icon-192.png" />
+    <link rel="manifest" href="./manifest.webmanifest" />
+    <title>Handflow Studio</title>
     <style>
-      html,
-      body {
-        margin: 0;
-        height: 100%;
-        background: #05060a;
-        overflow: hidden;
-        font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Text', sans-serif;
-        color: #e8ecf5;
+      :root {
+        color-scheme: dark;
+        font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+        color: #eef2ff;
+        background: #080b15;
+        font-synthesis: none;
+        text-rendering: optimizeLegibility;
+        -webkit-tap-highlight-color: transparent;
+        --muted: rgba(224, 232, 255, 0.62);
+        --line: rgba(194, 207, 255, 0.15);
+        --glass: rgba(10, 14, 28, 0.78);
       }
-      video,
-      canvas {
-        position: fixed;
-        inset: 0;
-        width: 100%;
-        height: 100%;
+      * { box-sizing: border-box; }
+      html, body { margin: 0; width: 100%; height: 100%; height: 100dvh; overflow: hidden; }
+      body { background: #080b15; }
+      video, canvas { position: fixed; inset: 0; width: 100%; height: 100%; }
+      video { object-fit: cover; transform: scaleX(-1); filter: brightness(0.48) saturate(0.8); }
+      #skeleton, #scene { pointer-events: none; }
+      #scene { will-change: filter; }
+      #brand {
+        position: fixed; z-index: 3; top: max(20px, env(safe-area-inset-top));
+        left: max(20px, env(safe-area-inset-left)); display: grid; gap: 5px;
+        text-shadow: 0 2px 14px #000;
       }
-      video {
-        object-fit: cover;
-        transform: scaleX(-1);
-        filter: brightness(0.55) saturate(0.85);
+      #brand strong { font-size: 14px; letter-spacing: 0.16em; }
+      #brand span { color: var(--muted); font-size: 12px; }
+      .top-actions {
+        position: fixed; z-index: 4; top: max(16px, env(safe-area-inset-top));
+        right: max(16px, env(safe-area-inset-right)); display: flex; gap: 8px;
       }
-      #scene {
-        will-change: filter;
+      .top-actions a, .top-actions button {
+        min-height: 38px; padding: 0 13px; display: inline-flex; align-items: center;
+        justify-content: center; gap: 7px; border: 1px solid var(--line); border-radius: 999px;
+        background: rgba(12, 17, 33, 0.68); color: #f5f7ff; font: inherit;
+        font-size: 12px; font-weight: 650; text-decoration: none; cursor: pointer;
+        -webkit-backdrop-filter: blur(14px); backdrop-filter: blur(14px);
       }
-      #instagram-link {
-        position: fixed;
-        z-index: 3;
-        top: 18px;
-        right: 18px;
-        padding: 9px 13px;
-        border: 1px solid rgba(255, 190, 220, 0.32);
-        border-radius: 999px;
-        background: rgba(25, 12, 30, 0.72);
-        color: #ffe8f2;
-        font-size: 12px;
-        font-weight: 600;
-        letter-spacing: 0.02em;
-        text-decoration: none;
-        text-shadow: 0 1px 8px rgba(0, 0, 0, 0.55);
-        -webkit-backdrop-filter: blur(8px);
-        backdrop-filter: blur(8px);
-      }
-      #instagram-link:hover,
-      #instagram-link:focus-visible {
-        border-color: rgba(255, 190, 220, 0.7);
-        background: rgba(75, 28, 62, 0.82);
-        outline: none;
+      .top-actions a:hover, .top-actions button:hover { border-color: rgba(125, 249, 255, 0.5); }
+      #install-button[hidden], #track-player[hidden] { display: none; }
+      #status {
+        position: fixed; z-index: 1; inset: 0; display: grid; place-items: center;
+        padding: 24px; text-align: center; font-size: 17px; pointer-events: none;
+        text-shadow: 0 2px 16px #000; transition: opacity 0.4s;
       }
       #hud {
-        position: fixed;
-        left: 20px;
-        bottom: 18px;
-        font-size: 13px;
-        letter-spacing: 0.02em;
-        opacity: 0.75;
-        font-variant-numeric: tabular-nums;
-        text-shadow: 0 1px 6px #000;
+        position: fixed; z-index: 2; left: max(20px, env(safe-area-inset-left));
+        top: calc(72px + env(safe-area-inset-top)); max-width: 290px;
+        color: rgba(241, 245, 255, 0.78); font-size: 12px; line-height: 1.5;
+        font-variant-numeric: tabular-nums; text-shadow: 0 2px 12px #000;
       }
-      #status {
-        position: fixed;
-        inset: 0;
-        display: grid;
-        place-items: center;
-        text-align: center;
-        font-size: 18px;
-        padding: 24px;
-        pointer-events: none;
-        text-shadow: 0 1px 12px #000;
-        transition: opacity 0.4s;
+      #studio-panel {
+        position: fixed; z-index: 4; left: 50%; bottom: max(14px, env(safe-area-inset-bottom));
+        width: min(560px, calc(100vw - 28px)); max-height: min(62dvh, 560px);
+        overflow-y: auto; padding: 1.25em; font-size: 12px;
+        border: 1px solid rgba(220, 232, 255, 0.22); border-radius: 24px;
+        background:
+          radial-gradient(120% 90% at 0% 0%, rgba(124, 222, 255, 0.13), transparent 55%),
+          linear-gradient(145deg, rgba(29, 38, 63, 0.82), rgba(8, 12, 25, 0.78) 58%, rgba(34, 20, 50, 0.72));
+        box-shadow: 0 22px 70px rgba(0, 0, 0, 0.48), inset 0 1px rgba(255,255,255,0.14), inset 0 -1px rgba(255,255,255,0.04);
+        -webkit-backdrop-filter: blur(14px) saturate(1.25); backdrop-filter: blur(14px) saturate(1.25);
+        transform: translateX(-50%);
+        scrollbar-width: thin;
+        scrollbar-color: rgba(125, 249, 255, 0.68) rgba(255, 255, 255, 0.045);
+      }
+      #studio-panel::-webkit-scrollbar { width: 7px; }
+      #studio-panel::-webkit-scrollbar-track { margin: 15px 0; border-radius: 999px; background: rgba(255,255,255,0.045); }
+      #studio-panel::-webkit-scrollbar-thumb {
+        border: 1px solid rgba(255,255,255,0.2); border-radius: 999px;
+        background: linear-gradient(180deg, #7df9ff, #9685ff 58%, #ff78d3);
+        box-shadow: 0 0 12px rgba(125,249,255,0.36);
+      }
+      #studio-panel::-webkit-scrollbar-thumb:hover { background: linear-gradient(180deg, #b4ffff, #c0aaff 58%, #ffaddf); }
+      .studio-heading, .heading-actions, .music-row, .field-heading { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+      .studio-heading { margin-bottom: 1em; }
+      .heading-actions { justify-content: flex-end; }
+      .eyebrow { color: var(--muted); font-size: 0.833em; font-weight: 700; letter-spacing: 0.14em; text-transform: uppercase; }
+      .studio-title { margin-top: 3px; font-size: 1.25em; font-weight: 700; letter-spacing: -0.02em; }
+      .preset-heading { margin: 0 0 7px; color: var(--muted); font-size: 0.833em; font-weight: 700; letter-spacing: 0.12em; text-transform: uppercase; }
+      .preset-row { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin-bottom: 12px; }
+      .preset-button {
+        min-height: 44px; padding: 0 10px; border: 1px solid rgba(194,207,255,.16); border-radius: 13px;
+        background: linear-gradient(145deg, rgba(255,255,255,.09), rgba(255,255,255,.025));
+        color: #eaf3ff; font: inherit; font-size: 0.917em; font-weight: 700; cursor: pointer; touch-action: manipulation;
+        transition: border-color 160ms ease, background 160ms ease, transform 160ms ease;
+      }
+      .preset-button:hover, .preset-button:focus-visible { border-color: rgba(125,249,255,.58); background: rgba(125,249,255,.12); }
+      .preset-button:active { transform: scale(.98); }
+      .live-indicator { display: inline-flex; align-items: center; gap: 6px; color: #9af9d0; font-size: 10px; font-weight: 700; }
+      .live-indicator::before { width: 6px; height: 6px; border-radius: 50%; background: #66f0bc; content: ""; box-shadow: 0 0 10px #66f0bc; }
+      #audio-toggle, .track-picker, .utility-button, #panel-hide, #show-controls {
+        min-height: 3.667em; padding: 0 1.167em; display: inline-flex; align-items: center;
+        justify-content: center; gap: 8px; border: 1px solid rgba(206, 225, 255, 0.2);
+        border-radius: 13px; background: linear-gradient(145deg, rgba(255,255,255,0.13), rgba(255,255,255,0.035));
+        box-shadow: inset 0 1px rgba(255,255,255,0.12), 0 7px 18px rgba(0,0,0,0.12);
+        color: #f4fbff; font: inherit; font-size: 1em; font-weight: 700;
+        cursor: pointer; touch-action: manipulation; transition: background 160ms ease, border-color 160ms ease, transform 160ms ease;
+      }
+      #audio-toggle:hover, .track-picker:hover, .utility-button:hover, #panel-hide:hover, #show-controls:hover {
+        border-color: rgba(125, 249, 255, 0.55); background: linear-gradient(145deg, rgba(125,249,255,0.17), rgba(255,255,255,0.055));
+      }
+      #audio-toggle[aria-pressed="true"] { border-color: rgba(255, 107, 214, 0.65); background: linear-gradient(130deg, rgba(180,74,164,.36), rgba(78,100,177,.32)); }
+      #audio-toggle:disabled { opacity: 0.65; cursor: wait; }
+      #studio-panel button:active, #show-controls:active, .track-picker:active { transform: scale(0.98); }
+      #studio-panel button:focus-visible, #show-controls:focus-visible, .track-picker:focus-visible, select:focus-visible, input:focus-visible {
+        outline: 2px solid rgba(125,249,255,.9); outline-offset: 3px;
+      }
+      #panel-hide { min-width: 2.222em; min-height: 2.444em; padding: 0; border-color: var(--line); background: rgba(255,255,255,0.07); font-size: 1.5em; }
+      #studio-panel[hidden], #show-controls[hidden] { display: none; }
+      #show-controls { position: fixed; z-index: 4; left: 50%; bottom: max(14px, env(safe-area-inset-bottom)); transform: translateX(-50%); box-shadow: 0 10px 40px rgba(0,0,0,.4); font-size: 12px; }
+      .music-row { align-items: stretch; }
+      #audio-meter { height: 23px; display: flex; align-items: end; justify-content: center; gap: 4px; }
+      #audio-meter i { width: 4px; height: 4px; border-radius: 5px; background: linear-gradient(#ff6bd6, #7df9ff); box-shadow: 0 0 10px rgba(125,249,255,.55); transition: height 90ms linear; }
+      #audio-status { min-height: 16px; margin: 8px 0 12px; color: var(--muted); font-size: 0.917em; }
+      .control-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+      .control-card {
+        min-width: 0; padding: 0.917em 1em; border: 1px solid rgba(194, 207, 255, 0.1);
+        border-radius: 15px;
+        background: linear-gradient(145deg, rgba(255,255,255,0.075), rgba(255,255,255,0.018) 70%);
+        box-shadow: inset 0 1px rgba(255,255,255,0.055);
+        -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px);
+      }
+      .control-card label, .field-heading { color: var(--muted); font-size: 0.833em; font-weight: 650; }
+      .select-shell { position: relative; margin-top: 7px; }
+      .select-shell::after {
+        position: absolute; top: 50%; right: 15px; width: 8px; height: 8px;
+        border-right: 1.5px solid rgba(221,238,255,.9); border-bottom: 1.5px solid rgba(221,238,255,.9);
+        content: ""; pointer-events: none; transform: translateY(-70%) rotate(45deg);
+      }
+      select {
+        appearance: none; -webkit-appearance: none; display: block; width: 100%; min-height: 44px;
+        margin: 0; padding: 0 38px 0 12px; border: 1px solid rgba(196,215,255,.18); border-radius: 11px;
+        background: linear-gradient(145deg, rgba(255,255,255,.095), rgba(255,255,255,.025));
+        box-shadow: inset 0 1px rgba(255,255,255,.08), 0 5px 14px rgba(0,0,0,.1);
+        color: #f4f6ff; font: inherit; font-size: 1em; font-weight: 650; cursor: pointer;
+        transition: border-color 160ms ease, box-shadow 160ms ease, background 160ms ease;
+      }
+      select:hover { border-color: rgba(125,249,255,.48); background: linear-gradient(145deg, rgba(125,249,255,.11), rgba(255,255,255,.035)); }
+      select:focus-visible { border-color: #7df9ff; box-shadow: 0 0 0 3px rgba(125,249,255,.14), inset 0 1px rgba(255,255,255,.08); }
+      select option { color: #eef4ff; background: #101525; }
+      select option:checked { background: #274c67; }
+      .range-row { display: flex; align-items: center; gap: 10px; margin-top: 8px; }
+      input[type="range"] { width: 100%; min-height: 24px; accent-color: #80edee; touch-action: pan-y; }
+      .range-value { min-width: 34px; color: #f4f6ff; font-size: 0.917em; text-align: right; }
+      .switch-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+      .switch-row input { width: 20px; height: 20px; accent-color: #77ecdf; }
+      .track-card { grid-column: 1 / -1; display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 12px; }
+      .reset-card { grid-column: 1 / -1; }
+      #reset-controls { width: 100%; }
+      .track-picker { min-height: 4.4em; border-color: var(--line); background: rgba(255,255,255,0.07); font-size: 1em; white-space: nowrap; }
+      #track-player { width: 100%; height: 40px; }
+      .utility-button { width: 100%; border-color: var(--line); background: rgba(255,255,255,0.07); }
+      .helper { margin-top: 6px; color: rgba(224,232,255,.43); font-size: 0.833em; line-height: 1.4; }
+      @media (max-width: 480px) {
+        #brand { top: max(15px, env(safe-area-inset-top)); left: max(15px, env(safe-area-inset-left)); }
+        #brand strong { font-size: 12px; }
+        #brand span { max-width: 165px; font-size: 10px; }
+        .top-actions { top: max(12px, env(safe-area-inset-top)); right: max(12px, env(safe-area-inset-right)); gap: 6px; }
+        .top-actions a, .top-actions button { min-height: 34px; padding: 0 10px; font-size: 11px; }
+        #studio-panel { bottom: max(10px, env(safe-area-inset-bottom)); max-height: min(58dvh, 470px); border-radius: 20px; }
+        .studio-heading { margin-bottom: 0.75em; }
+        #audio-status { margin: 6px 0 9px; }
+        .control-grid { gap: 7px; }
+        .control-card { padding: 0.75em 0.833em; }
+        #hud { left: 15px; top: calc(61px + env(safe-area-inset-top)); max-width: 200px; font-size: 10px; }
+      }
+      @media (max-width: 380px) {
+        #instagram-link { display: none; }
+        .studio-heading, .heading-actions { gap: 6px; }
+        #audio-toggle { padding: 0 9px; }
+        #panel-hide { min-width: 36px; }
+        .preset-row { gap: 6px; }
+        .preset-button { padding: 0 6px; font-size: 0.833em; }
+      }
+      @media (max-height: 580px) and (orientation: landscape) {
+        #studio-panel { left: auto; right: max(12px, env(safe-area-inset-right)); bottom: max(12px, env(safe-area-inset-bottom)); width: min(420px, 48vw); max-height: calc(100dvh - 24px); overflow-y: auto; transform: none; }
+        #hud { top: calc(58px + env(safe-area-inset-top)); }
+      }
+      @media (prefers-reduced-motion: reduce) {
+        *, *::before, *::after { scroll-behavior: auto !important; transition-duration: 0.01ms !important; }
       }
     </style>
   </head>
@@ -81,15 +197,138 @@
     <video id="cam" autoplay playsinline muted></video>
     <canvas id="skeleton"></canvas>
     <canvas id="scene"></canvas>
-    <a
-      id="instagram-link"
-      href="https://www.instagram.com/_akash._t/"
-      target="_blank"
-      rel="noopener noreferrer"
-      aria-label="Visit Instagram profile @_akash._t"
-    >Instagram <span aria-hidden="true">&nearr;</span></a>
+    <div id="brand">
+      <strong>HANDFLOW STUDIO</strong>
+      <span>Shape light with your hands and the beat.</span>
+    </div>
+    <nav class="top-actions" aria-label="App actions">
+      <button id="install-button" type="button" hidden>Install app</button>
+      <a id="instagram-link" href="https://www.instagram.com/_akash._t/" target="_blank" rel="noopener noreferrer">Instagram <span aria-hidden="true">&nearr;</span></a>
+    </nav>
     <div id="status">Loading model and camera…</div>
     <div id="hud"></div>
+    <section id="studio-panel" aria-label="Motion studio controls">
+      <div class="studio-heading">
+        <div>
+          <div class="eyebrow">Live experience <span class="live-indicator">STUDIO</span></div>
+          <div class="studio-title">Motion studio</div>
+        </div>
+        <div class="heading-actions">
+          <button id="panel-hide" type="button" aria-label="Hide studio controls" title="Hide controls">−</button>
+          <button id="audio-toggle" type="button" aria-label="Listen to sound" aria-pressed="false">
+            <span aria-hidden="true">♫</span>
+            <span id="audio-button-label">Listen to sound</span>
+          </button>
+        </div>
+      </div>
+      <div class="music-row">
+        <div id="audio-meter" aria-hidden="true">
+          <i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i>
+        </div>
+        <span id="audio-status" role="status" aria-live="polite">Choose a track or enable live audio</span>
+      </div>
+      <div class="preset-heading">Quick looks</div>
+      <div class="preset-row" role="group" aria-label="Apply a visual preset">
+        <button class="preset-button" type="button" data-preset="flow">Flow</button>
+        <button class="preset-button" type="button" data-preset="pulse">Pulse</button>
+        <button class="preset-button" type="button" data-preset="orbit">Orbit</button>
+      </div>
+      <div class="control-grid">
+        <div class="control-card">
+          <label for="component-mode">Figure component</label>
+          <div class="select-shell">
+            <select id="component-mode">
+              <option value="prism">Morphing prism</option>
+              <option value="star">Star cage</option>
+              <option value="orbit">Orbit cage</option>
+              <option value="star-orbit">Star + orbit</option>
+            </select>
+          </div>
+        </div>
+        <div class="control-card">
+          <label for="quality-mode">Performance</label>
+          <div class="select-shell">
+            <select id="quality-mode">
+              <option value="0.65">Battery saver</option>
+              <option value="1" selected>Balanced</option>
+              <option value="1.5">Crisp detail</option>
+            </select>
+          </div>
+        </div>
+        <div class="control-card">
+          <label for="shape-mode">Shape control</label>
+          <div class="select-shell">
+            <select id="shape-mode">
+              <option value="auto">Follow my fingers</option>
+              <option value="0">Halo</option>
+              <option value="3">Prism</option>
+              <option value="4">Crystal</option>
+              <option value="5">Orbit</option>
+            </select>
+          </div>
+        </div>
+        <div class="control-card">
+          <label for="theme-select">Light palette</label>
+          <div class="select-shell">
+            <select id="theme-select">
+              <option value="aurora">Aurora</option>
+              <option value="sunset">Sunset</option>
+              <option value="glacier">Glacier</option>
+              <option value="neon">Neon</option>
+              <option value="rose">Rose</option>
+            </select>
+          </div>
+        </div>
+        <div class="control-card">
+          <div class="field-heading"><label for="motion-amount">Motion energy</label><span id="motion-value" class="range-value">75%</span></div>
+          <div class="range-row">
+            <input id="motion-amount" type="range" min="0" max="100" value="75" />
+          </div>
+        </div>
+        <div class="control-card">
+          <div class="field-heading"><label for="figure-size">Figure size</label><span id="figure-size-value" class="range-value">100%</span></div>
+          <div class="range-row">
+            <input id="figure-size" type="range" min="50" max="180" value="100" />
+          </div>
+        </div>
+        <div class="control-card">
+          <div class="field-heading"><label for="trail-strength">Trail strength</label><span id="trail-strength-value" class="range-value">70%</span></div>
+          <div class="range-row">
+            <input id="trail-strength" type="range" min="0" max="100" value="70" />
+          </div>
+        </div>
+        <div class="control-card">
+          <div class="field-heading"><label for="interface-size">Control size</label><span id="interface-size-value" class="range-value">100%</span></div>
+          <div class="range-row">
+            <input id="interface-size" type="range" min="90" max="125" value="100" />
+          </div>
+        </div>
+        <div class="control-card switch-row">
+          <label for="skeleton-toggle">Show hand skeleton</label>
+          <input id="skeleton-toggle" type="checkbox" checked />
+        </div>
+        <div class="control-card">
+          <button id="camera-toggle" class="utility-button" type="button" disabled>Switch camera</button>
+          <div id="camera-status" class="helper" role="status" aria-live="polite">Starting camera…</div>
+        </div>
+        <div class="control-card">
+          <button id="fullscreen-toggle" class="utility-button" type="button">Enter fullscreen</button>
+          <div class="helper">More room for your movement.</div>
+        </div>
+        <div class="control-card track-card">
+          <div>
+            <label class="track-picker" for="track-file">Choose a song</label>
+            <input id="track-file" type="file" accept="audio/*" hidden />
+            <div class="helper">Plays locally; your audio file is not uploaded.</div>
+          </div>
+          <audio id="track-player" controls hidden></audio>
+        </div>
+        <div class="control-card reset-card">
+          <button id="reset-controls" class="utility-button" type="button">Reset studio controls</button>
+        </div>
+      </div>
+    </section>
+    <button id="show-controls" type="button" hidden>Show studio controls</button>
     <script type="module" src="/src/main.js"></script>
   </body>
 </html>
